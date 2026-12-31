@@ -181,5 +181,6 @@ export function bindEditor(b, id, commit, onCompositionSettled = null) {
     applySync(c.value, focused, nextRev, nextAnchor, nextCaret, true)
   }
   sync.rev = () => rev
+  sync.range = range
   return sync
 }

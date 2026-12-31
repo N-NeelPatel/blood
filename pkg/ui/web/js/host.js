@@ -546,22 +546,22 @@ export function semantics(
         if (pb && !pb.isComposing?.()) dropNode(pid, pb)
       }
       const preValue = input ? b.value : ''
-      const preSelectedAll = input && preValue.length > 0
-        && b.selectionStart === 0 && b.selectionEnd === preValue.length
+      // The focus action can synchronously apply a frame with a stale caret.
+      const selected = input && !fromTab && b.selectionStart !== b.selectionEnd
+        ? b.syncEditor.range() : null
       const ambiguous = !fromTab && unverifiedPointerFocus === b
       if (fromTab || unverifiedPointerFocus !== b) unverifiedPointerFocus = null
       const focusMode = onUserFocus ? onUserFocus(b, input, fromTab, ambiguous) : null
       const pointerMode = focusMode
         ? focusMode.pointerMode
         : !!(getPointerMode && getPointerMode())
-      const postBlur = !!(focusMode && focusMode.postBlur)
       setClass('pointer-focus', pointerMode)
       action(focus, id)
       if (input && !destroyed && nodes.get(id) === b && !b.readOnly && !b.isComposing?.()) {
         const end = encoder.encode(b.value).length
-        const selectAll = (!pointerMode || postBlur)
-          && (fromTab || (preSelectedAll && b.value === preValue))
-        commit(id, EDIT_OP.select, selectAll ? 0 : end, end, '', b.syncEditor.rev())
+        const [anchor, caret] = selected && !focusMode?.directPointer && b.value === preValue
+          ? selected : [fromTab ? 0 : end, end]
+        commit(id, EDIT_OP.select, anchor, caret, '', b.syncEditor.rev())
       }
     }
     if (!input) b.onclick = () => action(press, id)
@@ -1193,6 +1193,8 @@ export async function start(opts = {}) {
         cleanups.push(() => c.classList.remove('notranslate'))
       }
     }
+    // Pointer modality can outlive the click that set it.
+    let pointerInput = null
     const resolveFocusMode = (node, input, fromTab, ambiguous = false) => {
       const postBlur = blurredSinceInput
       blurredSinceInput = false
@@ -1201,7 +1203,9 @@ export async function start(opts = {}) {
         lastInputWasPointer = false
         syncKeyModeOnFocus = bloodPointerMode
       }
-      return { pointerMode: lastInputWasPointer, postBlur }
+      const directPointer = pointerInput === node
+      pointerInput = null
+      return { pointerMode: lastInputWasPointer, directPointer }
     }
     sync = semantics(access, accessOverlay, send, (id, op, anchor, caret, text, basis) => {
       if (tornDown || ui.dead) return false
@@ -1219,11 +1223,13 @@ export async function start(opts = {}) {
     setText('status', `Blood / Wasm / ${kind}`)
     setText('renderer', kind === 'WebGPU' ? 'WebGPU uses the shared WGSL shader' : 'Canvas 2D draws the shapes here')
     const onPointerUp = e => {
+      pointerInput = null
       if (pointer === null || pointer !== e.pointerId) return
       releasePointer()
       if (!point(ev.up, e)) send(ev.cancel)
     }
     const onPointerCancel = e => {
+      pointerInput = null
       if (pointer === null || e.pointerId !== pointer) return
       releasePointer()
       send(ev.cancel)
@@ -1231,6 +1237,7 @@ export async function start(opts = {}) {
     // Clear post-blur and pending-Tab state on any pointerdown (including outside #surface)
     // without forwarding external clicks to Blood.
     listen(window, 'pointerdown', () => {
+      pointerInput = null
       if (tornDown) return
       blurredSinceInput = false
       sync?.noteTab(false)
@@ -1244,6 +1251,7 @@ export async function start(opts = {}) {
       accessOverlay.classList.add('pointer-focus')
       if (pointer !== null || e.button !== 0 || !e.isPrimary) return
       if (isInputElement(e.target)) {
+        pointerInput = e.target
         if (point(ev.down, e)) send(ev.cancel)
         return
       }
@@ -1359,6 +1367,7 @@ export async function start(opts = {}) {
       }
     })
     listen(window, 'blur', () => {
+      pointerInput = null
       sync?.noteTab(false)
       releasePointer()
       send(ev.cancel)
