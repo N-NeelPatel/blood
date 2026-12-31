@@ -24,6 +24,8 @@ Archives (and release assets) ship migrations and skill:
 
 Migrations hold `UPGRADE.md`, `api-diff.txt`, `to-*.blood`; read notes first and refresh local skill copies. POSIX refuses group/world-writable (`0775`) manual extracts: run `chmod -R go-w <dir>`.
 
+Since 0.0.27, `xml.Scanner` requires an XML declaration (`<?xml …?>`) to start at byte zero or immediately after a UTF-8 BOM. Even a blank line before the declaration causes `Error.Malformed` with `Fault.InvalidPi`. Fix the producer to put the declaration first. If you cannot change it, remove only the whitespace immediately before the declaration, preserving any BOM. Documents without a declaration can still have leading whitespace.
+
 ## 3. Packages
 
 ```sh
