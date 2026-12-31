@@ -5071,7 +5071,7 @@ await withGpuTextureUsage(async () => {
     focusWith([0, 5], () => { clickBtn(3); winObj.emit('blur', {}); ptrDown(4, inp) })
     assert.deepEqual(lastSelect(), [[11n, EDIT_OP.select, 5, 5]])
     // Click -> window blur -> external pointerdown clears post-blur state without notifying Blood,
-    // so a later programmatic focus retaining [0, 5] collapses to end; a later Tab still selects.
+    // but a later programmatic focus keeps its explicit selection.
     focusWith([0, 5], () => {
       clickBtn(6)
       winObj.emit('blur', {})
@@ -5079,7 +5079,7 @@ await withGpuTextureUsage(async () => {
       winObj.emitCapture('pointerdown', { target: extBtn })
       assert.equal(fake.calls.steps.length, stepsBefore)
     })
-    assert.deepEqual(lastSelect(), [[11n, EDIT_OP.select, 5, 5]])
+    assert.deepEqual(lastSelect(), [[11n, EDIT_OP.select, 0, 5]])
     // External capture pointerdown after Tab clears pendingTab (isolated with sel = [0, 0]).
     focusWith([0, 0], () => {
       winObj.emit('keydown', mkKey(extBtn, { key: 'Tab' }))
@@ -9824,9 +9824,20 @@ await withGpuTextureUsage(async () => {
       ].map(extra => ({ before: () => access.onkeydown(mkKey(btn, extra)) })),
       { from: emptyInp, before: () => access.onkeydown(mkKey(emptyInp, { keyCode: 229 })) },
       { before: () => { const e = mkKey(btn); access.onkeydown(e); e.defaultPrevented = true } },
-      { before: () => { pointerMode = true }, sel: [0, text.length] },
+      { before: () => { pointerMode = true } },
     ]
     for (const c of collapseCases) focusInp(c)
+
+    // A previous pointer interaction does not make programmatic focus a click.
+    pointerMode = true
+    focusInp({ sel: [0, text.length], want: [0, 5] })
+    focusInp({ sel: [1, 4], want: [1, 5] })
+    assert.deepEqual([inp.selectionStart, inp.selectionEnd], [1, 4])
+    // The browser can publish the range after focus instead.
+    focusInp()
+    inp.setSelectionRange(1, 4, 'backward')
+    inp.onselect()
+    assert.deepEqual(commits.at(-1), [2n, EDIT_OP.select, 5, 1, '', 3n])
     pointerMode = false
     commits.length = 0
     access.onkeydown(mkKey(inp))
